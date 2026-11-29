@@ -2,18 +2,20 @@
 
 Step-by-step top-down 2D browser RPG (multiplayer later).
 
-## Prototype 1 — Movement
+## Prototype 2 — Config + major grid
 
-Minimal HTML Canvas playfield: 200×200 m world, 1 m dashed grid, player token that faces the mouse and moves with WASD relative to facing.
+Minimal HTML Canvas playfield: 200×200 m world, 1 m dashed grid with solid major lines every 10 m, player token that faces the mouse and moves with WASD relative to facing.
 
 ### Run locally
 
 ```bash
-# from repo root — any static server works
+# from repo root — any static server works (needed for ES module imports)
 python3 -m http.server 8080
 ```
 
-Open [http://localhost:8080](http://localhost:8080). Or open `index.html` directly in a browser.
+Open [http://localhost:8080](http://localhost:8080).
+
+> Opening `index.html` via `file://` will not load the config modules (browser CORS). Use a static server.
 
 ### Controls
 
@@ -21,12 +23,11 @@ Open [http://localhost:8080](http://localhost:8080). Or open `index.html` direct
 - **W / S** — move forward / back along facing
 - **A / D** — strafe left / right relative to facing
 
-### Physics tunables (`game.js`)
+### Config files
 
-| Variable | Meaning |
+| File | What to edit |
 |---|---|
-| `ACCEL_FORWARD` / `ACCEL_BACK` / `ACCEL_STRAFE` | Acceleration (m/s²) toward desired velocity |
-| `MAX_SPEED_FORWARD` / `MAX_SPEED_BACK` / `MAX_SPEED_STRAFE` | Cap speed (m/s) per direction |
-| `FRICTION` | Deceleration when no input (m/s²) |
+| `config/world.js` | World size, cell size, major-line interval, pixels/meter, grid colors & line widths |
+| `config/controls.js` | Accel, max speed, friction, key bindings |
 
-Forward/back and strafe are separate so later balancing can make strafing feel different from running.
+`game.js` is runtime only — movement loop, camera, and drawing. Tunables are imported from the config files above.
