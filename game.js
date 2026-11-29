@@ -112,10 +112,10 @@ function screenToWorld(sx, sy, cam) {
   };
 }
 
-function isMajorLine(coordMeters) {
-  const cellIndex = Math.round(coordMeters / METERS_PER_CELL);
-  // Treat near-integer cell indices; major every N cells (incl. 0 / world edge)
-  return cellIndex % MAJOR_EVERY === 0;
+/** Snap a CSS-pixel coordinate so a stroke of `lineWidth` lands on the pixel grid. */
+function snapStrokeCoord(v, lineWidth) {
+  const odd = Math.round(lineWidth) % 2 === 1;
+  return odd ? Math.round(v - 0.5) + 0.5 : Math.round(v);
 }
 
 // --- Update -----------------------------------------------------------------
@@ -223,63 +223,81 @@ function draw() {
 
 function drawGrid(cam) {
   const cell = METERS_PER_CELL;
-  const x0 = Math.floor(cam.ox / cell) * cell;
-  const y0 = Math.floor(cam.oy / cell) * cell;
-  const x1 = cam.ox + cam.viewW;
-  const y1 = cam.oy + cam.viewH;
+  // Integer cell indices covering the viewport (avoids float drift on x += cell)
+  const i0 = Math.floor(cam.ox / cell);
+  const j0 = Math.floor(cam.oy / cell);
+  const i1 = Math.ceil((cam.ox + cam.viewW) / cell);
+  const j1 = Math.ceil((cam.oy + cam.viewH) / cell);
+  const yTop = Math.max(0, cam.oy);
+  const yBot = Math.min(WORLD_SIZE, cam.oy + cam.viewH);
+  const xLeft = Math.max(0, cam.ox);
+  const xRight = Math.min(WORLD_SIZE, cam.ox + cam.viewW);
 
   // Minor dashed 1 m cells (skip major positions so solid lines stay clean)
   ctx.save();
   ctx.strokeStyle = GRID.color;
   ctx.lineWidth = GRID.lineWidth;
   ctx.setLineDash(GRID.dash);
+  ctx.lineDashOffset = 0;
   ctx.beginPath();
 
-  for (let x = x0; x <= x1 + cell; x += cell) {
+  for (let i = i0; i <= i1; i++) {
+    const x = i * cell;
     if (x < 0 || x > WORLD_SIZE) continue;
-    if (isMajorLine(x)) continue;
-    const s = worldToScreen(x, 0, cam);
-    const top = worldToScreen(x, Math.max(0, cam.oy), cam);
-    const bot = worldToScreen(x, Math.min(WORLD_SIZE, y1), cam);
-    ctx.moveTo(s.x, top.y);
-    ctx.lineTo(s.x, bot.y);
+    if (i % MAJOR_EVERY === 0) continue;
+    const sx = snapStrokeCoord((x - cam.ox) * PIXELS_PER_METER, GRID.lineWidth);
+    const top = worldToScreen(x, yTop, cam);
+    const bot = worldToScreen(x, yBot, cam);
+    ctx.moveTo(sx, top.y);
+    ctx.lineTo(sx, bot.y);
   }
-  for (let y = y0; y <= y1 + cell; y += cell) {
+  for (let j = j0; j <= j1; j++) {
+    const y = j * cell;
     if (y < 0 || y > WORLD_SIZE) continue;
-    if (isMajorLine(y)) continue;
-    const left = worldToScreen(Math.max(0, cam.ox), y, cam);
-    const right = worldToScreen(Math.min(WORLD_SIZE, x1), y, cam);
-    ctx.moveTo(left.x, left.y);
-    ctx.lineTo(right.x, right.y);
+    if (j % MAJOR_EVERY === 0) continue;
+    const sy = snapStrokeCoord((y - cam.oy) * PIXELS_PER_METER, GRID.lineWidth);
+    const left = worldToScreen(xLeft, y, cam);
+    const right = worldToScreen(xRight, y, cam);
+    ctx.moveTo(left.x, sy);
+    ctx.lineTo(right.x, sy);
   }
   ctx.stroke();
   ctx.restore();
 
-  // Major solid lines every MAJOR_EVERY cells (10 m by default)
+  // Major solid lines every MAJOR_EVERY cells (10 m by default) — drawn on top
   const majorStep = cell * MAJOR_EVERY;
-  const mx0 = Math.floor(cam.ox / majorStep) * majorStep;
-  const my0 = Math.floor(cam.oy / majorStep) * majorStep;
+  const mi0 = Math.floor(cam.ox / majorStep);
+  const mj0 = Math.floor(cam.oy / majorStep);
+  const mi1 = Math.ceil((cam.ox + cam.viewW) / majorStep);
+  const mj1 = Math.ceil((cam.oy + cam.viewH) / majorStep);
 
   ctx.save();
   ctx.strokeStyle = GRID.majorColor;
   ctx.lineWidth = GRID.majorLineWidth;
+  // Force solid stroke — must clear dash left by the minor pass
   ctx.setLineDash([]);
+  ctx.lineDashOffset = 0;
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "miter";
   ctx.beginPath();
 
-  for (let x = mx0; x <= x1 + majorStep; x += majorStep) {
+  for (let mi = mi0; mi <= mi1; mi++) {
+    const x = mi * majorStep;
     if (x < 0 || x > WORLD_SIZE) continue;
-    const s = worldToScreen(x, 0, cam);
-    const top = worldToScreen(x, Math.max(0, cam.oy), cam);
-    const bot = worldToScreen(x, Math.min(WORLD_SIZE, y1), cam);
-    ctx.moveTo(s.x, top.y);
-    ctx.lineTo(s.x, bot.y);
+    const sx = snapStrokeCoord((x - cam.ox) * PIXELS_PER_METER, GRID.majorLineWidth);
+    const top = worldToScreen(x, yTop, cam);
+    const bot = worldToScreen(x, yBot, cam);
+    ctx.moveTo(sx, top.y);
+    ctx.lineTo(sx, bot.y);
   }
-  for (let y = my0; y <= y1 + majorStep; y += majorStep) {
+  for (let mj = mj0; mj <= mj1; mj++) {
+    const y = mj * majorStep;
     if (y < 0 || y > WORLD_SIZE) continue;
-    const left = worldToScreen(Math.max(0, cam.ox), y, cam);
-    const right = worldToScreen(Math.min(WORLD_SIZE, x1), y, cam);
-    ctx.moveTo(left.x, left.y);
-    ctx.lineTo(right.x, right.y);
+    const sy = snapStrokeCoord((y - cam.oy) * PIXELS_PER_METER, GRID.majorLineWidth);
+    const left = worldToScreen(xLeft, y, cam);
+    const right = worldToScreen(xRight, y, cam);
+    ctx.moveTo(left.x, sy);
+    ctx.lineTo(right.x, sy);
   }
   ctx.stroke();
   ctx.restore();

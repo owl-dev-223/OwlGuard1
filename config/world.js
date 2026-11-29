@@ -26,8 +26,12 @@ export const world = {
     lineWidth: 1,
     dash: [4, 4],
 
-    /** Solid major lines (every majorEvery cells) — slightly darker/thicker. */
-    majorColor: "#0d2748",
-    majorLineWidth: 1.75,
+    /**
+     * Solid major lines (every majorEvery cells).
+     * Keep these clearly darker/thicker than minors — thin anti-aliased
+     * strokes wash out on white and stop reading as “solid every 10 m”.
+     */
+    majorColor: "#061428",
+    majorLineWidth: 3,
   },
 };
