@@ -1,32 +1,32 @@
 /**
- * OwlGuard1 — Prototype 1: movement + facing
+ * OwlGuard1 — Prototype 2: config split + major grid lines
  *
- * Physics tunables (meters / seconds): tweak these first.
- * Forward/back and strafe share separate accel & max-speed so later
- * balancing can make strafing feel different from running.
+ * Tunables live in:
+ *   config/world.js     — world size, grid, colors, scale
+ *   config/controls.js  — accel, max speed, friction, key bindings
  */
 
-// --- Physics tunables -------------------------------------------------------
-const ACCEL_FORWARD = 18;   // m/s² toward forward desired velocity
-const ACCEL_BACK    = 14;   // m/s² toward backward desired velocity
-const ACCEL_STRAFE  = 16;   // m/s² toward left/right desired velocity
+import { world } from "./config/world.js";
+import { controls } from "./config/controls.js";
 
-const MAX_SPEED_FORWARD = 6;  // m/s
-const MAX_SPEED_BACK    = 4;  // m/s
-const MAX_SPEED_STRAFE  = 5;  // m/s
+const {
+  size: WORLD_SIZE,
+  metersPerCell: METERS_PER_CELL,
+  majorEvery: MAJOR_EVERY,
+  pixelsPerMeter: PIXELS_PER_METER,
+  playerRadiusM: PLAYER_RADIUS_M,
+  background: BACKGROUND,
+  grid: GRID,
+} = world;
 
-/** How fast velocity decays when no input (m/s²). Higher = snappier stop. */
-const FRICTION = 22;
+const {
+  accel: ACCEL,
+  maxSpeed: MAX_SPEED,
+  friction: FRICTION,
+  keys: KEY_BIND,
+} = controls;
 
-// --- World / render constants -----------------------------------------------
-const WORLD_SIZE = 200;          // meters (square world)
-const METERS_PER_CELL = 1;       // each grid cell = 1m × 1m
-const PIXELS_PER_METER = 40;     // screen scale: 1m ≈ 40px (readable)
-const PLAYER_RADIUS_M = 0.45;    // player disc radius in meters
-
-const GRID_COLOR = "#1a3a6c";
-const GRID_LINE_WIDTH = 1;
-const GRID_DASH = [4, 4];
+const MOVE_KEYS = new Set(Object.values(KEY_BIND));
 
 const PLAYER_FILL = "#d0d0d0";
 const PLAYER_STROKE = "#111111";
@@ -56,7 +56,7 @@ let lastTime = performance.now();
 // --- Input ------------------------------------------------------------------
 window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
-  if ("wasd".includes(k)) {
+  if (MOVE_KEYS.has(k)) {
     keys.add(k);
     e.preventDefault();
   }
@@ -112,6 +112,12 @@ function screenToWorld(sx, sy, cam) {
   };
 }
 
+function isMajorLine(coordMeters) {
+  const cellIndex = Math.round(coordMeters / METERS_PER_CELL);
+  // Treat near-integer cell indices; major every N cells (incl. 0 / world edge)
+  return cellIndex % MAJOR_EVERY === 0;
+}
+
 // --- Update -----------------------------------------------------------------
 function update(dt) {
   const cam = cameraOrigin();
@@ -131,10 +137,10 @@ function update(dt) {
 
   let inputF = 0; // +1 forward, -1 back
   let inputS = 0; // +1 right, -1 left
-  if (keys.has("w")) inputF += 1;
-  if (keys.has("s")) inputF -= 1;
-  if (keys.has("d")) inputS += 1;
-  if (keys.has("a")) inputS -= 1;
+  if (keys.has(KEY_BIND.forward)) inputF += 1;
+  if (keys.has(KEY_BIND.back)) inputF -= 1;
+  if (keys.has(KEY_BIND.right)) inputS += 1;
+  if (keys.has(KEY_BIND.left)) inputS -= 1;
 
   // Normalize so diagonal isn't faster
   const mag = Math.hypot(inputF, inputS);
@@ -147,23 +153,23 @@ function update(dt) {
   let desVx = 0;
   let desVy = 0;
   if (inputF > 0) {
-    desVx += forwardX * inputF * MAX_SPEED_FORWARD;
-    desVy += forwardY * inputF * MAX_SPEED_FORWARD;
+    desVx += forwardX * inputF * MAX_SPEED.forward;
+    desVy += forwardY * inputF * MAX_SPEED.forward;
   } else if (inputF < 0) {
-    desVx += forwardX * inputF * MAX_SPEED_BACK;
-    desVy += forwardY * inputF * MAX_SPEED_BACK;
+    desVx += forwardX * inputF * MAX_SPEED.back;
+    desVy += forwardY * inputF * MAX_SPEED.back;
   }
   if (inputS !== 0) {
-    desVx += rightX * inputS * MAX_SPEED_STRAFE;
-    desVy += rightY * inputS * MAX_SPEED_STRAFE;
+    desVx += rightX * inputS * MAX_SPEED.strafe;
+    desVy += rightY * inputS * MAX_SPEED.strafe;
   }
 
   // Acceleration toward desired velocity
   if (mag > 0) {
     // Blend accel by dominant input type (forward / back / strafe)
-    let accel = ACCEL_STRAFE;
+    let accel = ACCEL.strafe;
     if (Math.abs(inputF) >= Math.abs(inputS)) {
-      accel = inputF >= 0 ? ACCEL_FORWARD : ACCEL_BACK;
+      accel = inputF >= 0 ? ACCEL.forward : ACCEL.back;
     }
 
     const dvx = desVx - player.vx;
@@ -188,7 +194,7 @@ function update(dt) {
   }
 
   // Clamp to overall max of the three caps (covers diagonal blends)
-  const maxCap = Math.max(MAX_SPEED_FORWARD, MAX_SPEED_BACK, MAX_SPEED_STRAFE);
+  const maxCap = Math.max(MAX_SPEED.forward, MAX_SPEED.back, MAX_SPEED.strafe);
   const spd = Math.hypot(player.vx, player.vy);
   if (spd > maxCap) {
     player.vx = (player.vx / spd) * maxCap;
@@ -207,7 +213,7 @@ function update(dt) {
 function draw() {
   const cam = cameraOrigin();
 
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = BACKGROUND;
   ctx.fillRect(0, 0, cssW, cssH);
 
   drawGrid(cam);
@@ -222,14 +228,16 @@ function drawGrid(cam) {
   const x1 = cam.ox + cam.viewW;
   const y1 = cam.oy + cam.viewH;
 
+  // Minor dashed 1 m cells (skip major positions so solid lines stay clean)
   ctx.save();
-  ctx.strokeStyle = GRID_COLOR;
-  ctx.lineWidth = GRID_LINE_WIDTH;
-  ctx.setLineDash(GRID_DASH);
+  ctx.strokeStyle = GRID.color;
+  ctx.lineWidth = GRID.lineWidth;
+  ctx.setLineDash(GRID.dash);
   ctx.beginPath();
 
   for (let x = x0; x <= x1 + cell; x += cell) {
     if (x < 0 || x > WORLD_SIZE) continue;
+    if (isMajorLine(x)) continue;
     const s = worldToScreen(x, 0, cam);
     const top = worldToScreen(x, Math.max(0, cam.oy), cam);
     const bot = worldToScreen(x, Math.min(WORLD_SIZE, y1), cam);
@@ -237,6 +245,36 @@ function drawGrid(cam) {
     ctx.lineTo(s.x, bot.y);
   }
   for (let y = y0; y <= y1 + cell; y += cell) {
+    if (y < 0 || y > WORLD_SIZE) continue;
+    if (isMajorLine(y)) continue;
+    const left = worldToScreen(Math.max(0, cam.ox), y, cam);
+    const right = worldToScreen(Math.min(WORLD_SIZE, x1), y, cam);
+    ctx.moveTo(left.x, left.y);
+    ctx.lineTo(right.x, right.y);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // Major solid lines every MAJOR_EVERY cells (10 m by default)
+  const majorStep = cell * MAJOR_EVERY;
+  const mx0 = Math.floor(cam.ox / majorStep) * majorStep;
+  const my0 = Math.floor(cam.oy / majorStep) * majorStep;
+
+  ctx.save();
+  ctx.strokeStyle = GRID.majorColor;
+  ctx.lineWidth = GRID.majorLineWidth;
+  ctx.setLineDash([]);
+  ctx.beginPath();
+
+  for (let x = mx0; x <= x1 + majorStep; x += majorStep) {
+    if (x < 0 || x > WORLD_SIZE) continue;
+    const s = worldToScreen(x, 0, cam);
+    const top = worldToScreen(x, Math.max(0, cam.oy), cam);
+    const bot = worldToScreen(x, Math.min(WORLD_SIZE, y1), cam);
+    ctx.moveTo(s.x, top.y);
+    ctx.lineTo(s.x, bot.y);
+  }
+  for (let y = my0; y <= y1 + majorStep; y += majorStep) {
     if (y < 0 || y > WORLD_SIZE) continue;
     const left = worldToScreen(Math.max(0, cam.ox), y, cam);
     const right = worldToScreen(Math.min(WORLD_SIZE, x1), y, cam);
@@ -251,7 +289,7 @@ function drawWorldBorder(cam) {
   const a = worldToScreen(0, 0, cam);
   const b = worldToScreen(WORLD_SIZE, WORLD_SIZE, cam);
   ctx.save();
-  ctx.strokeStyle = GRID_COLOR;
+  ctx.strokeStyle = GRID.majorColor;
   ctx.lineWidth = 2;
   ctx.setLineDash([]);
   ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);

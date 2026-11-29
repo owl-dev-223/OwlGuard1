@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OwlGuard1 — Prototype 1</title>
+  <title>OwlGuard1 — Prototype 2</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body {
@@ -35,7 +35,8 @@
 </head>
 <body>
   <canvas id="game"></canvas>
-  <div id="hud">WASD move · mouse aims<br>1m grid · 200×200 m world</div>
-  <script src="game.js"></script>
+  <div id="hud">WASD move · mouse aims<br>1m dashed · solid every 10m · 200×200 m</div>
+  <!-- ES modules so config/*.js stay easy to edit and import -->
+  <script type="module" src="game.js"></script>
 </body>
 </html>
