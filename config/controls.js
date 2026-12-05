@@ -1,6 +1,7 @@
 /**
  * Control / movement settings — edit here to balance feel.
  * Accel and speeds are meters / seconds (m/s² and m/s).
+ * Forward 1.5 m/s covers one 1 m cell in 0.667 s, so 10 cells take 6.67 s.
  */
 export const controls = {
   accel: {
