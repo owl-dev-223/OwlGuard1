@@ -27,7 +27,7 @@ Open [http://localhost:8080](http://localhost:8080).
 
 | File | What to edit |
 |---|---|
-| `config/world.js` | World size, cell size, major-line interval, pixels/meter, grid colors & line widths |
+| `config/world.js` | World size, cell size, major-line interval, horizontal view span (m), grid colors & line widths |
 | `config/controls.js` | Accel, max speed, friction, key bindings |
 
 `game.js` is runtime only — movement loop, camera, and drawing. Tunables are imported from the config files above.

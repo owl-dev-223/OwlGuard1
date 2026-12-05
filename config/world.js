@@ -12,8 +12,13 @@ export const world = {
   /** Draw a solid major line every N cells (e.g. 10 → every 10 m). */
   majorEvery: 10,
 
-  /** Screen scale: how many CSS pixels represent 1 meter. */
-  pixelsPerMeter: 40,
+  /**
+   * Horizontal world meters visible when the player is centered
+   * (~12 m / cells each side → ~24 cells across). CSS px/m is derived
+   * from the canvas width so this holds across viewports; height follows
+   * the aspect ratio at the same scale.
+   */
+  viewWidthMeters: 24,
 
   /** Player disc radius in meters. */
   playerRadiusM: 0.45,
