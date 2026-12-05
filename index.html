@@ -37,6 +37,7 @@
   <canvas id="game"></canvas>
   <div id="hud">WASD move · mouse aims<br>1m dashed · solid every 10m · 200×200 m</div>
   <!-- ES modules so config/*.js stay easy to edit and import -->
-  <script type="module" src="game.js"></script>
+  <!-- ?v= busts module cache so world zoom config actually reloads -->
+  <script type="module" src="game.js?v=5"></script>
 </body>
 </html>
