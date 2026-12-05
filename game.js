@@ -13,7 +13,7 @@ const {
   size: WORLD_SIZE,
   metersPerCell: METERS_PER_CELL,
   majorEvery: MAJOR_EVERY,
-  pixelsPerMeter: PIXELS_PER_METER,
+  viewWidthMeters: VIEW_WIDTH_METERS,
   playerRadiusM: PLAYER_RADIUS_M,
   background: BACKGROUND,
   grid: GRID,
@@ -51,6 +51,8 @@ const keys = new Set();
 let cssW = 0;
 let cssH = 0;
 let dpr = 1;
+/** Live CSS px per world meter — set in resize from VIEW_WIDTH_METERS. */
+let pixelsPerMeter = 1;
 let lastTime = performance.now();
 
 // --- Input ------------------------------------------------------------------
@@ -77,6 +79,8 @@ function resize() {
   dpr = Math.max(1, window.devicePixelRatio || 1);
   cssW = window.innerWidth;
   cssH = window.innerHeight;
+  // Keep ~VIEW_WIDTH_METERS horizontal in view (player-centered away from edges).
+  pixelsPerMeter = cssW / VIEW_WIDTH_METERS;
   canvas.width = Math.floor(cssW * dpr);
   canvas.height = Math.floor(cssH * dpr);
   canvas.style.width = cssW + "px";
@@ -89,8 +93,8 @@ resize();
 // --- Camera (world meters → screen px) --------------------------------------
 function cameraOrigin() {
   // Center camera on player; clamp so we don't show outside the world when near edges
-  const viewW = cssW / PIXELS_PER_METER;
-  const viewH = cssH / PIXELS_PER_METER;
+  const viewW = cssW / pixelsPerMeter;
+  const viewH = cssH / pixelsPerMeter;
   let ox = player.x - viewW / 2;
   let oy = player.y - viewH / 2;
   ox = clamp(ox, 0, Math.max(0, WORLD_SIZE - viewW));
@@ -100,15 +104,15 @@ function cameraOrigin() {
 
 function worldToScreen(wx, wy, cam) {
   return {
-    x: (wx - cam.ox) * PIXELS_PER_METER,
-    y: (wy - cam.oy) * PIXELS_PER_METER,
+    x: (wx - cam.ox) * pixelsPerMeter,
+    y: (wy - cam.oy) * pixelsPerMeter,
   };
 }
 
 function screenToWorld(sx, sy, cam) {
   return {
-    x: cam.ox + sx / PIXELS_PER_METER,
-    y: cam.oy + sy / PIXELS_PER_METER,
+    x: cam.ox + sx / pixelsPerMeter,
+    y: cam.oy + sy / pixelsPerMeter,
   };
 }
 
@@ -245,7 +249,7 @@ function drawGrid(cam) {
     const x = i * cell;
     if (x < 0 || x > WORLD_SIZE) continue;
     if (i % MAJOR_EVERY === 0) continue;
-    const sx = snapStrokeCoord((x - cam.ox) * PIXELS_PER_METER, GRID.lineWidth);
+    const sx = snapStrokeCoord((x - cam.ox) * pixelsPerMeter, GRID.lineWidth);
     const top = worldToScreen(x, yTop, cam);
     const bot = worldToScreen(x, yBot, cam);
     ctx.moveTo(sx, top.y);
@@ -255,7 +259,7 @@ function drawGrid(cam) {
     const y = j * cell;
     if (y < 0 || y > WORLD_SIZE) continue;
     if (j % MAJOR_EVERY === 0) continue;
-    const sy = snapStrokeCoord((y - cam.oy) * PIXELS_PER_METER, GRID.lineWidth);
+    const sy = snapStrokeCoord((y - cam.oy) * pixelsPerMeter, GRID.lineWidth);
     const left = worldToScreen(xLeft, y, cam);
     const right = worldToScreen(xRight, y, cam);
     ctx.moveTo(left.x, sy);
@@ -284,7 +288,7 @@ function drawGrid(cam) {
   for (let mi = mi0; mi <= mi1; mi++) {
     const x = mi * majorStep;
     if (x < 0 || x > WORLD_SIZE) continue;
-    const sx = snapStrokeCoord((x - cam.ox) * PIXELS_PER_METER, GRID.majorLineWidth);
+    const sx = snapStrokeCoord((x - cam.ox) * pixelsPerMeter, GRID.majorLineWidth);
     const top = worldToScreen(x, yTop, cam);
     const bot = worldToScreen(x, yBot, cam);
     ctx.moveTo(sx, top.y);
@@ -293,7 +297,7 @@ function drawGrid(cam) {
   for (let mj = mj0; mj <= mj1; mj++) {
     const y = mj * majorStep;
     if (y < 0 || y > WORLD_SIZE) continue;
-    const sy = snapStrokeCoord((y - cam.oy) * PIXELS_PER_METER, GRID.majorLineWidth);
+    const sy = snapStrokeCoord((y - cam.oy) * pixelsPerMeter, GRID.majorLineWidth);
     const left = worldToScreen(xLeft, y, cam);
     const right = worldToScreen(xRight, y, cam);
     ctx.moveTo(left.x, sy);
@@ -316,7 +320,7 @@ function drawWorldBorder(cam) {
 
 function drawPlayer(cam) {
   const p = worldToScreen(player.x, player.y, cam);
-  const r = PLAYER_RADIUS_M * PIXELS_PER_METER;
+  const r = PLAYER_RADIUS_M * pixelsPerMeter;
 
   ctx.save();
   ctx.translate(p.x, p.y);
