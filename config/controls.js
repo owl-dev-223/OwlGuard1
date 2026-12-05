@@ -11,8 +11,8 @@ export const controls = {
 
   maxSpeed: {
     forward: 1.5,
-    back: 1.5,
-    strafe: 1.5,
+    back: 0.6,
+    strafe: 0.8,
   },
 
   /** Velocity decay when no input (m/s²). Higher = snappier stop. */
