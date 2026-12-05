@@ -6,8 +6,8 @@
  *   config/controls.js  — accel, max speed, friction, key bindings
  */
 
-import { world } from "./config/world.js";
-import { controls } from "./config/controls.js";
+import { world } from "./config/world.js?v=5";
+import { controls } from "./config/controls.js?v=5";
 
 const {
   size: WORLD_SIZE,
@@ -48,10 +48,11 @@ const player = {
 const mouse = { screenX: 0, screenY: 0, worldX: 0, worldY: 0 };
 const keys = new Set();
 
+/** Layout size in CSS px (from the canvas box, not window — avoids wrong width). */
 let cssW = 0;
 let cssH = 0;
 let dpr = 1;
-/** Live CSS px per world meter — set in resize from VIEW_WIDTH_METERS. */
+/** Backing-store px per world meter — canvas.width / VIEW_WIDTH_METERS. */
 let pixelsPerMeter = 1;
 let lastTime = performance.now();
 
@@ -70,31 +71,46 @@ window.addEventListener("blur", () => keys.clear());
 
 canvas.addEventListener("mousemove", (e) => {
   const rect = canvas.getBoundingClientRect();
-  mouse.screenX = e.clientX - rect.left;
-  mouse.screenY = e.clientY - rect.top;
+  // Convert CSS-pixel mouse → backing-store pixels (drawing space)
+  const sx = rect.width > 0 ? (e.clientX - rect.left) * (canvas.width / rect.width) : 0;
+  const sy = rect.height > 0 ? (e.clientY - rect.top) * (canvas.height / rect.height) : 0;
+  mouse.screenX = sx;
+  mouse.screenY = sy;
 });
 
-// --- Resize -----------------------------------------------------------------
-function resize() {
+// --- Resize / scale ---------------------------------------------------------
+/**
+ * Fit the bitmap to the laid-out canvas and set px/m from viewWidthMeters.
+ * Drawing uses backing-store pixels with identity transform so DPR cannot
+ * double the visible world span (a CSS-px scale + lost setTransform did).
+ */
+function syncViewport() {
   dpr = Math.max(1, window.devicePixelRatio || 1);
-  cssW = window.innerWidth;
-  cssH = window.innerHeight;
-  // Keep ~VIEW_WIDTH_METERS horizontal in view (player-centered away from edges).
-  pixelsPerMeter = cssW / VIEW_WIDTH_METERS;
-  canvas.width = Math.floor(cssW * dpr);
-  canvas.height = Math.floor(cssH * dpr);
-  canvas.style.width = cssW + "px";
-  canvas.style.height = cssH + "px";
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const rect = canvas.getBoundingClientRect();
+  // Fall back to window only if layout hasn't given the canvas a box yet
+  cssW = rect.width > 0 ? rect.width : window.innerWidth;
+  cssH = rect.height > 0 ? rect.height : window.innerHeight;
+  const bw = Math.max(1, Math.floor(cssW * dpr));
+  const bh = Math.max(1, Math.floor(cssH * dpr));
+  if (canvas.width !== bw) canvas.width = bw;
+  if (canvas.height !== bh) canvas.height = bh;
+  // Exactly VIEW_WIDTH_METERS across the bitmap (~12 m each side of center)
+  pixelsPerMeter = canvas.width / VIEW_WIDTH_METERS;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
-window.addEventListener("resize", resize);
-resize();
+window.addEventListener("resize", syncViewport);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", syncViewport);
+}
+syncViewport();
+// Layout can settle after the first paint — sync again next frame
+requestAnimationFrame(syncViewport);
 
-// --- Camera (world meters → screen px) --------------------------------------
+// --- Camera (world meters → backing-store px) -------------------------------
 function cameraOrigin() {
   // Center camera on player; clamp so we don't show outside the world when near edges
-  const viewW = cssW / pixelsPerMeter;
-  const viewH = cssH / pixelsPerMeter;
+  const viewW = canvas.width / pixelsPerMeter;
+  const viewH = canvas.height / pixelsPerMeter;
   let ox = player.x - viewW / 2;
   let oy = player.y - viewH / 2;
   ox = clamp(ox, 0, Math.max(0, WORLD_SIZE - viewW));
@@ -215,10 +231,12 @@ function update(dt) {
 
 // --- Draw -------------------------------------------------------------------
 function draw() {
+  // Keep identity transform; scale lives in pixelsPerMeter (backing-store px)
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   const cam = cameraOrigin();
 
   ctx.fillStyle = BACKGROUND;
-  ctx.fillRect(0, 0, cssW, cssH);
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   drawGrid(cam);
   drawWorldBorder(cam);
@@ -227,6 +245,8 @@ function draw() {
 
 function drawGrid(cam) {
   const cell = METERS_PER_CELL;
+  const minorW = GRID.lineWidth * dpr;
+  const majorW = GRID.majorLineWidth * dpr;
   // Integer cell indices covering the viewport (avoids float drift on x += cell)
   const i0 = Math.floor(cam.ox / cell);
   const j0 = Math.floor(cam.oy / cell);
@@ -240,8 +260,8 @@ function drawGrid(cam) {
   // Minor dashed 1 m cells (skip major positions so solid lines stay clean)
   ctx.save();
   ctx.strokeStyle = GRID.color;
-  ctx.lineWidth = GRID.lineWidth;
-  ctx.setLineDash(GRID.dash);
+  ctx.lineWidth = minorW;
+  ctx.setLineDash(GRID.dash.map((n) => n * dpr));
   ctx.lineDashOffset = 0;
   ctx.beginPath();
 
@@ -249,7 +269,7 @@ function drawGrid(cam) {
     const x = i * cell;
     if (x < 0 || x > WORLD_SIZE) continue;
     if (i % MAJOR_EVERY === 0) continue;
-    const sx = snapStrokeCoord((x - cam.ox) * pixelsPerMeter, GRID.lineWidth);
+    const sx = snapStrokeCoord((x - cam.ox) * pixelsPerMeter, minorW);
     const top = worldToScreen(x, yTop, cam);
     const bot = worldToScreen(x, yBot, cam);
     ctx.moveTo(sx, top.y);
@@ -259,7 +279,7 @@ function drawGrid(cam) {
     const y = j * cell;
     if (y < 0 || y > WORLD_SIZE) continue;
     if (j % MAJOR_EVERY === 0) continue;
-    const sy = snapStrokeCoord((y - cam.oy) * pixelsPerMeter, GRID.lineWidth);
+    const sy = snapStrokeCoord((y - cam.oy) * pixelsPerMeter, minorW);
     const left = worldToScreen(xLeft, y, cam);
     const right = worldToScreen(xRight, y, cam);
     ctx.moveTo(left.x, sy);
@@ -277,7 +297,7 @@ function drawGrid(cam) {
 
   ctx.save();
   ctx.strokeStyle = GRID.majorColor;
-  ctx.lineWidth = GRID.majorLineWidth;
+  ctx.lineWidth = majorW;
   // Force solid stroke — must clear dash left by the minor pass
   ctx.setLineDash([]);
   ctx.lineDashOffset = 0;
@@ -288,7 +308,7 @@ function drawGrid(cam) {
   for (let mi = mi0; mi <= mi1; mi++) {
     const x = mi * majorStep;
     if (x < 0 || x > WORLD_SIZE) continue;
-    const sx = snapStrokeCoord((x - cam.ox) * pixelsPerMeter, GRID.majorLineWidth);
+    const sx = snapStrokeCoord((x - cam.ox) * pixelsPerMeter, majorW);
     const top = worldToScreen(x, yTop, cam);
     const bot = worldToScreen(x, yBot, cam);
     ctx.moveTo(sx, top.y);
@@ -297,7 +317,7 @@ function drawGrid(cam) {
   for (let mj = mj0; mj <= mj1; mj++) {
     const y = mj * majorStep;
     if (y < 0 || y > WORLD_SIZE) continue;
-    const sy = snapStrokeCoord((y - cam.oy) * pixelsPerMeter, GRID.majorLineWidth);
+    const sy = snapStrokeCoord((y - cam.oy) * pixelsPerMeter, majorW);
     const left = worldToScreen(xLeft, y, cam);
     const right = worldToScreen(xRight, y, cam);
     ctx.moveTo(left.x, sy);
@@ -312,7 +332,7 @@ function drawWorldBorder(cam) {
   const b = worldToScreen(WORLD_SIZE, WORLD_SIZE, cam);
   ctx.save();
   ctx.strokeStyle = GRID.majorColor;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2 * dpr;
   ctx.setLineDash([]);
   ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
   ctx.restore();
@@ -331,7 +351,7 @@ function drawPlayer(cam) {
   ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.fillStyle = PLAYER_FILL;
   ctx.fill();
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2 * dpr;
   ctx.strokeStyle = PLAYER_STROKE;
   ctx.setLineDash([]);
   ctx.stroke();
@@ -355,7 +375,7 @@ function drawPlayer(cam) {
   ctx.closePath();
   ctx.fillStyle = ARROW_FILL;
   ctx.fill();
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 1.5 * dpr;
   ctx.strokeStyle = ARROW_STROKE;
   ctx.stroke();
 
@@ -366,6 +386,8 @@ function drawPlayer(cam) {
 function frame(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
+  // Re-sync every frame so first layout / DPR / fullscreen can't leave a stale scale
+  syncViewport();
   update(dt);
   draw();
   requestAnimationFrame(frame);

@@ -13,10 +13,10 @@ export const world = {
   majorEvery: 10,
 
   /**
-   * Horizontal world meters visible when the player is centered
-   * (~12 m / cells each side → ~24 cells across). CSS px/m is derived
-   * from the canvas width so this holds across viewports; height follows
-   * the aspect ratio at the same scale.
+   * Horizontal world meters visible when the player is centered.
+   * This is the start-zoom knob: 24 → ~12 one-meter cells left and
+   * ~12 right of the player. Scale is derived from the canvas bitmap
+   * width every frame (height follows the aspect ratio).
    */
   viewWidthMeters: 24,
 
