@@ -36,8 +36,10 @@
 <body>
   <canvas id="game"></canvas>
   <div id="hud">WASD move · mouse aims<br>1m dashed · solid every 10m · 200×200 m</div>
-  <!-- ES modules so config/*.js stay easy to edit and import -->
-  <!-- ?v= busts module cache so world zoom config actually reloads -->
-  <script type="module" src="game.js?v=5"></script>
+  <!-- ES modules so config/*.js stay easy to edit and import.
+       A new URL each visit: a pinned ?v= left the old 6 m/s module cached. -->
+  <script type="module">
+    await import(`./game.js?t=${Date.now()}`);
+  </script>
 </body>
 </html>

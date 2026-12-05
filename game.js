@@ -6,8 +6,12 @@
  *   config/controls.js  — accel, max speed, friction, key bindings
  */
 
-import { world } from "./config/world.js?v=5";
-import { controls } from "./config/controls.js?v=5";
+// Fresh URL on every visit. A pinned ?v= kept the previous module in the
+// HTTP cache, so the browser kept running the old 6 m/s cap after the
+// config file itself already said 1.5 m/s.
+const configStamp = Date.now();
+const { world } = await import(`./config/world.js?t=${configStamp}`);
+const { controls } = await import(`./config/controls.js?t=${configStamp}`);
 
 const {
   size: WORLD_SIZE,
