@@ -1,9 +1,10 @@
 /**
- * OwlGuard1 — Prototype 2: config split + major grid lines
+ * OwlGuard1 — meter grid with a wall map
  *
  * Tunables live in:
- *   config/world.js     — world size, grid, colors, scale
+ *   config/world.js     — world size, grid, colors, scale, active map
  *   config/controls.js  — accel, max speed, friction, key bindings
+ *   maps/<name>/        — one folder per map (image, scale, spawn)
  */
 
 // Fresh URL on every visit. A pinned ?v= kept the previous module in the
@@ -21,6 +22,7 @@ const {
   playerRadiusM: PLAYER_RADIUS_M,
   background: BACKGROUND,
   grid: GRID,
+  map: MAP_ID,
 } = world;
 
 const {
@@ -225,12 +227,22 @@ function update(dt) {
     player.vy = (player.vy / spd) * maxCap;
   }
 
-  player.x += player.vx * dt;
-  player.y += player.vy * dt;
+  let nx = player.x + player.vx * dt;
+  let ny = player.y + player.vy * dt;
+  nx = clamp(nx, PLAYER_RADIUS_M, WORLD_SIZE - PLAYER_RADIUS_M);
+  ny = clamp(ny, PLAYER_RADIUS_M, WORLD_SIZE - PLAYER_RADIUS_M);
 
-  // Keep player inside world (circle clamped by radius)
-  player.x = clamp(player.x, PLAYER_RADIUS_M, WORLD_SIZE - PLAYER_RADIUS_M);
-  player.y = clamp(player.y, PLAYER_RADIUS_M, WORLD_SIZE - PLAYER_RADIUS_M);
+  // Walls block the disc. Slide along a free axis when only one side hits.
+  if (circleHitsWall(nx, ny)) {
+    if (!circleHitsWall(nx, player.y)) ny = player.y;
+    else if (!circleHitsWall(player.x, ny)) nx = player.x;
+    else {
+      nx = player.x;
+      ny = player.y;
+    }
+  }
+  player.x = nx;
+  player.y = ny;
 }
 
 // --- Draw -------------------------------------------------------------------
@@ -242,9 +254,21 @@ function draw() {
   ctx.fillStyle = BACKGROUND;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
+  drawMap(cam);
   drawGrid(cam);
   drawWorldBorder(cam);
   drawPlayer(cam);
+}
+
+function drawMap(cam) {
+  const topLeft = worldToScreen(map.originX, map.originY, cam);
+  ctx.drawImage(
+    map.image,
+    topLeft.x,
+    topLeft.y,
+    map.widthM * pixelsPerMeter,
+    map.heightM * pixelsPerMeter
+  );
 }
 
 function drawGrid(cam) {
@@ -396,7 +420,98 @@ function frame(now) {
   draw();
   requestAnimationFrame(frame);
 }
+const map = await loadMap(MAP_ID);
+player.x = map.spawnX;
+player.y = map.spawnY;
+if (circleHitsWall(player.x, player.y)) {
+  console.error("Player spawn overlaps a wall");
+}
+lastTime = performance.now();
 requestAnimationFrame(frame);
+
+// --- Map --------------------------------------------------------------------
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`Failed to load image ${url}`));
+    img.src = url;
+  });
+}
+
+async function loadMap(id) {
+  const base = new URL(`./maps/${id}/`, import.meta.url);
+  const metaRes = await fetch(new URL(`map.json?t=${configStamp}`, base), {
+    cache: "no-store",
+  });
+  if (!metaRes.ok) throw new Error(`Map ${id} failed to load (${metaRes.status})`);
+  const meta = await metaRes.json();
+  const ppm = meta.imagePixelsPerMeter;
+  const image = await loadImage(new URL(`${meta.image}?t=${configStamp}`, base).href);
+
+  const off = document.createElement("canvas");
+  off.width = image.width;
+  off.height = image.height;
+  const octx = off.getContext("2d", { willReadFrequently: true });
+  octx.drawImage(image, 0, 0);
+  const { data } = octx.getImageData(0, 0, image.width, image.height);
+  const mask = new Uint8Array(image.width * image.height);
+  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    if (data[i + 3] > 128 && data[i] < 128 && data[i + 1] < 128 && data[i + 2] < 128) {
+      mask[p] = 1;
+    }
+  }
+
+  const widthM = image.width / ppm;
+  const heightM = image.height / ppm;
+  // Center the map on the existing grid world.
+  const originX = (WORLD_SIZE - widthM) / 2;
+  const originY = (WORLD_SIZE - heightM) / 2;
+  const spawn = meta.spawn.p1;
+  return {
+    name: meta.name || id,
+    image,
+    mask,
+    ppm,
+    widthPx: image.width,
+    heightPx: image.height,
+    widthM,
+    heightM,
+    originX,
+    originY,
+    spawnX: originX + spawn.x,
+    spawnY: originY + spawn.y,
+  };
+}
+
+/** True when the collision circle at world (x, y) overlaps a wall pixel. */
+function circleHitsWall(x, y) {
+  const ppm = map.ppm;
+  const cx = (x - map.originX) * ppm;
+  const cy = (y - map.originY) * ppm;
+  const rad = PLAYER_RADIUS_M * ppm;
+  const x0 = Math.floor(cx - rad);
+  const y0 = Math.floor(cy - rad);
+  const x1 = Math.floor(cx + rad);
+  const y1 = Math.floor(cy + rad);
+  const w = map.widthPx;
+  const hgt = map.heightPx;
+  const mask = map.mask;
+  const r2 = rad * rad;
+  for (let py = y0; py <= y1; py++) {
+    if (py < 0 || py >= hgt) continue;
+    const row = py * w;
+    for (let px = x0; px <= x1; px++) {
+      if (px < 0 || px >= w || mask[row + px] === 0) continue;
+      const nx = cx < px ? px : cx > px + 1 ? px + 1 : cx;
+      const ny = cy < py ? py : cy > py + 1 ? py + 1 : cy;
+      const dx = cx - nx;
+      const dy = cy - ny;
+      if (dx * dx + dy * dy < r2) return true;
+    }
+  }
+  return false;
+}
 
 // --- Utils ------------------------------------------------------------------
 function clamp(v, lo, hi) {

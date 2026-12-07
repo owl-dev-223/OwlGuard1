@@ -6,6 +6,12 @@ export const world = {
   /** Square world edge length (m). */
   size: 200,
 
+  /**
+   * Active map folder under maps/. The image is centered on this world.
+   * White / transparent is walkable; dark pixels are walls.
+   */
+  map: "Test1",
+
   /** Each grid cell is this many meters on a side. */
   metersPerCell: 1,
 
@@ -20,8 +26,11 @@ export const world = {
    */
   viewWidthMeters: 24,
 
-  /** Player disc radius in meters. */
-  playerRadiusM: 0.45,
+  /**
+   * Player disc radius in meters. This is also the collision radius.
+   * 0.34 m (0.68 m across) fits Test1's south door, which is 0.87 m wide.
+   */
+  playerRadiusM: 0.34,
 
   background: "#ffffff",
 

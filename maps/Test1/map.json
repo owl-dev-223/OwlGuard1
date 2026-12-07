@@ -1,0 +1,14 @@
+{
+  "name": "Test1",
+  "image": "map.png",
+  "sourceImage": "source.png",
+  "imagePixelsPerMeter": 108.0,
+  "axes": "origin is the image top-left; +x right, +y down; units are meters",
+  "scale": "The double arrow on source.png, tip to tip, is 1 meter (108 px).",
+  "spawn": {
+    "p1": {
+      "x": 3.564814814814815,
+      "y": 6.527777777777778
+    }
+  }
+}
