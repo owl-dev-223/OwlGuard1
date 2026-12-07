@@ -34,6 +34,9 @@ const {
   accel: ACCEL,
   maxSpeed: MAX_SPEED,
   friction: FRICTION,
+  sprintSpeed: SPRINT_SPEED,
+  sprintAccel: SPRINT_ACCEL,
+  sprintDecel: SPRINT_DECEL,
   keys: KEY_BIND,
 } = controls;
 
@@ -58,6 +61,8 @@ const player = {
 
 const mouse = { screenX: 0, screenY: 0, worldX: 0, worldY: 0, active: false };
 const keys = new Set();
+/** Left Shift. Right Shift does not sprint. */
+let sprintHeld = false;
 
 /** Layout size in CSS px (from the canvas box, not window — avoids wrong width). */
 let cssW = 0;
@@ -73,6 +78,10 @@ let lastTime = performance.now();
 
 // --- Input ------------------------------------------------------------------
 window.addEventListener("keydown", (e) => {
+  if (e.code === "ShiftLeft") {
+    sprintHeld = true;
+    e.preventDefault();
+  }
   const k = e.key.toLowerCase();
   if (MOVE_KEYS.has(k)) {
     keys.add(k);
@@ -80,9 +89,13 @@ window.addEventListener("keydown", (e) => {
   }
 });
 window.addEventListener("keyup", (e) => {
+  if (e.code === "ShiftLeft") sprintHeld = false;
   keys.delete(e.key.toLowerCase());
 });
-window.addEventListener("blur", () => keys.clear());
+window.addEventListener("blur", () => {
+  keys.clear();
+  sprintHeld = false;
+});
 
 window.addEventListener("mousemove", (e) => {
   const rect = canvas.getBoundingClientRect();
@@ -232,12 +245,16 @@ function update(dt) {
     inputS /= mag;
   }
 
+  // Left Shift raises the forward cap. Back and strafe stay as set.
+  const sprinting = sprintHeld && inputF > 0;
+  const forwardSpeed = sprinting ? SPRINT_SPEED : MAX_SPEED.forward;
+
   // Desired velocity vector (m/s), direction-specific max speeds
   let desVx = 0;
   let desVy = 0;
   if (inputF > 0) {
-    desVx += forwardX * inputF * MAX_SPEED.forward;
-    desVy += forwardY * inputF * MAX_SPEED.forward;
+    desVx += forwardX * inputF * forwardSpeed;
+    desVy += forwardY * inputF * forwardSpeed;
   } else if (inputF < 0) {
     desVx += forwardX * inputF * MAX_SPEED.back;
     desVy += forwardY * inputF * MAX_SPEED.back;
@@ -253,6 +270,14 @@ function update(dt) {
     let accel = ACCEL.strafe;
     if (Math.abs(inputF) >= Math.abs(inputS)) {
       accel = inputF >= 0 ? ACCEL.forward : ACCEL.back;
+    }
+    const speedNow = Math.hypot(player.vx, player.vy);
+    if (sprinting) {
+      // Ramp up to sprint speed. Slower than the walk accel on purpose.
+      accel = SPRINT_ACCEL;
+    } else if (speedNow > MAX_SPEED.forward) {
+      // Shift released (or forward released) while still above the walk cap.
+      accel = SPRINT_DECEL;
     }
 
     const dvx = desVx - player.vx;
@@ -276,8 +301,9 @@ function update(dt) {
     }
   }
 
-  // Clamp to overall max of the three caps (covers diagonal blends)
-  const maxCap = Math.max(MAX_SPEED.forward, MAX_SPEED.back, MAX_SPEED.strafe);
+  // Sprint is the absolute cap. Walk caps are enforced by desired velocity,
+  // so a released Shift can brake from sprint speed instead of snapping.
+  const maxCap = Math.max(SPRINT_SPEED, MAX_SPEED.forward, MAX_SPEED.back, MAX_SPEED.strafe);
   const spd = Math.hypot(player.vx, player.vy);
   if (spd > maxCap) {
     player.vx = (player.vx / spd) * maxCap;
