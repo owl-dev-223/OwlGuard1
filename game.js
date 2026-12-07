@@ -21,7 +21,9 @@ const {
   viewWidthMeters: VIEW_WIDTH_METERS,
   maxViewHalfWidthMeters: MAX_VIEW_HALF_WIDTH,
   zoomSpeed: ZOOM_SPEED,
-  zoomSpeedMinFactor: ZOOM_SPEED_MIN_FACTOR,
+  zoomOutMinFactor: ZOOM_OUT_MIN_FACTOR,
+  zoomInMinFactor: ZOOM_IN_MIN_FACTOR,
+  zoomInMaxFactor: ZOOM_IN_MAX_FACTOR,
   playerRadiusM: PLAYER_RADIUS_M,
   background: BACKGROUND,
   grid: GRID,
@@ -136,9 +138,9 @@ function cursorEdgeT(dx, dy, edgeX, edgeY) {
 
 /**
  * Widen past halfway to the screen edge, narrow inside it.
- * Exactly halfway holds. Just off that line the speed is
- * ZOOM_SPEED_MIN_FACTOR of zoomSpeed, and it rises to zoomSpeed
- * at the edge (out) or on the player (in).
+ * Exactly halfway holds. Zoom-out starts at ZOOM_OUT_MIN_FACTOR of
+ * zoomSpeed and reaches zoomSpeed at the edge. Zoom-in starts at
+ * ZOOM_IN_MIN_FACTOR and reaches ZOOM_IN_MAX_FACTOR on the player.
  */
 function updateZoom(dt) {
   if (!mouse.active) return;
@@ -154,11 +156,11 @@ function updateZoom(dt) {
   if (t > 0.5) {
     dir = 1;
     const u = Math.min(1, (t - 0.5) / 0.5);
-    factor = ZOOM_SPEED_MIN_FACTOR + (1 - ZOOM_SPEED_MIN_FACTOR) * u;
+    factor = ZOOM_OUT_MIN_FACTOR + (1 - ZOOM_OUT_MIN_FACTOR) * u;
   } else if (t < 0.5) {
     dir = -1;
     const u = Math.min(1, (0.5 - t) / 0.5);
-    factor = ZOOM_SPEED_MIN_FACTOR + (1 - ZOOM_SPEED_MIN_FACTOR) * u;
+    factor = ZOOM_IN_MIN_FACTOR + (ZOOM_IN_MAX_FACTOR - ZOOM_IN_MIN_FACTOR) * u;
   }
   viewWidthMeters = clamp(
     viewWidthMeters + dir * factor * ZOOM_SPEED * dt,
