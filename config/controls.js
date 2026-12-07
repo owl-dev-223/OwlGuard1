@@ -19,6 +19,16 @@ export const controls = {
   /** Velocity decay when no input (m/s²). Higher = snappier stop. */
   friction: 22,
 
+  /**
+   * Left Shift sprint, forward only.
+   * While held, forward speed ramps to sprintSpeed at sprintAccel.
+   * After release it falls back to maxSpeed.forward at sprintDecel.
+   * sprintSpeed is m/s. sprintAccel and sprintDecel are m/s².
+   */
+  sprintSpeed: 7,
+  sprintAccel: 3,
+  sprintDecel: 10,
+
   /** Keyboard bindings (lowercase key values from KeyboardEvent.key). */
   keys: {
     forward: "w",
