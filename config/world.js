@@ -19,12 +19,24 @@ export const world = {
   majorEvery: 10,
 
   /**
-   * Horizontal world meters visible when the player is centered.
-   * This is the start-zoom knob: 24 → ~12 one-meter cells left and
-   * ~12 right of the player. Scale is derived from the canvas bitmap
-   * width every frame (height follows the aspect ratio).
+   * Closest horizontal view, and the view on load (m).
+   * 24 → ~12 one-meter cells left and ~12 right of a centered player.
+   * Zoom never goes tighter than this. Height follows the aspect ratio.
    */
   viewWidthMeters: 24,
+
+  /**
+   * Farthest zoom: meters of world on the left of a centered player,
+   * and the same amount on the right. 100 → 200 m across.
+   */
+  maxViewHalfWidthMeters: 100,
+
+  /**
+   * How fast the horizontal view width changes, in meters per second.
+   * The view widens while the cursor is farther from the player than
+   * halfway to the visible screen edge, and narrows while it is closer.
+   */
+  zoomSpeed: 24,
 
   /**
    * Player disc radius in meters. This is also the collision radius.
