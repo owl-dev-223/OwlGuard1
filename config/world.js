@@ -32,19 +32,27 @@ export const world = {
   maxViewHalfWidthMeters: 100,
 
   /**
-   * Top zoom speed: meters of horizontal view width per second.
-   * Reached with the cursor on the screen edge (zoom out) or on the
-   * player (zoom in). Halfway to the edge holds the current zoom.
+   * Reference zoom speed: meters of horizontal view width per second.
+   * Zoom-out reaches this with the cursor on the screen edge.
+   * Halfway to the edge holds the current zoom.
    */
   zoomSpeed: 24,
 
   /**
-   * Speed at the start of a zoom, as a fraction of zoomSpeed.
-   * Just outside the halfway line, zoom-out begins at this fraction
-   * and rises to zoomSpeed at the screen edge. Zoom-in does the same
-   * from just inside the halfway line up to the player.
+   * Zoom-out speed just outside the halfway line, as a fraction of zoomSpeed.
+   * Rises to zoomSpeed at the screen edge.
    */
-  zoomSpeedMinFactor: 0.25,
+  zoomOutMinFactor: 0.125,
+
+  /**
+   * Zoom-in speed just inside the halfway line, as a fraction of zoomSpeed.
+   */
+  zoomInMinFactor: 0.25,
+
+  /**
+   * Zoom-in speed with the cursor on the player, as a multiple of zoomSpeed.
+   */
+  zoomInMaxFactor: 4,
 
   /**
    * Player disc radius in meters. This is also the collision radius.
