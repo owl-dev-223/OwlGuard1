@@ -21,6 +21,7 @@ const {
   viewWidthMeters: VIEW_WIDTH_METERS,
   maxViewHalfWidthMeters: MAX_VIEW_HALF_WIDTH,
   zoomSpeed: ZOOM_SPEED,
+  zoomSpeedMinFactor: ZOOM_SPEED_MIN_FACTOR,
   playerRadiusM: PLAYER_RADIUS_M,
   background: BACKGROUND,
   grid: GRID,
@@ -124,10 +125,20 @@ function applyViewScale() {
 }
 
 /**
- * Widen the view while the cursor is past halfway from the player to the
- * visible screen edge; narrow it while the cursor is closer. Speed is
- * ZOOM_SPEED meters of view width per second, clamped to the start zoom
- * and to maxViewHalfWidthMeters on each side.
+ * 0 on the player, 0.5 halfway to the visible edge, 1 on that edge.
+ * The larger axis wins, matching the halfway rectangle.
+ */
+function cursorEdgeT(dx, dy, edgeX, edgeY) {
+  const nx = edgeX > 1 ? Math.abs(dx) / edgeX : 0;
+  const ny = edgeY > 1 ? Math.abs(dy) / edgeY : 0;
+  return Math.max(nx, ny);
+}
+
+/**
+ * Widen past halfway to the screen edge, narrow inside it.
+ * Exactly halfway holds. Just off that line the speed is
+ * ZOOM_SPEED_MIN_FACTOR of zoomSpeed, and it rises to zoomSpeed
+ * at the edge (out) or on the player (in).
  */
 function updateZoom(dt) {
   if (!mouse.active) return;
@@ -137,15 +148,20 @@ function updateZoom(dt) {
   const dy = mouse.screenY - p.y;
   const edgeX = dx >= 0 ? canvas.width - p.x : p.x;
   const edgeY = dy >= 0 ? canvas.height - p.y : p.y;
-  const outside =
-    (edgeX > 1 && Math.abs(dx) > edgeX / 2) ||
-    (edgeY > 1 && Math.abs(dy) > edgeY / 2);
-  const inside =
-    (edgeX <= 1 || Math.abs(dx) < edgeX / 2) &&
-    (edgeY <= 1 || Math.abs(dy) < edgeY / 2);
-  const dir = outside ? 1 : inside ? -1 : 0;
+  const t = cursorEdgeT(dx, dy, edgeX, edgeY);
+  let dir = 0;
+  let factor = 0;
+  if (t > 0.5) {
+    dir = 1;
+    const u = Math.min(1, (t - 0.5) / 0.5);
+    factor = ZOOM_SPEED_MIN_FACTOR + (1 - ZOOM_SPEED_MIN_FACTOR) * u;
+  } else if (t < 0.5) {
+    dir = -1;
+    const u = Math.min(1, (0.5 - t) / 0.5);
+    factor = ZOOM_SPEED_MIN_FACTOR + (1 - ZOOM_SPEED_MIN_FACTOR) * u;
+  }
   viewWidthMeters = clamp(
-    viewWidthMeters + dir * ZOOM_SPEED * dt,
+    viewWidthMeters + dir * factor * ZOOM_SPEED * dt,
     MIN_VIEW_WIDTH,
     MAX_VIEW_WIDTH
   );
