@@ -23,11 +23,15 @@ export const controls = {
    * Left Shift sprint, forward only.
    * While held, forward speed ramps to sprintSpeed at sprintAccel.
    * After release it falls back to maxSpeed.forward at sprintDecel.
-   * sprintSpeed is m/s. sprintAccel and sprintDecel are m/s².
+   * sprintSteer cuts speed that still points along the old heading,
+   * so a hard mouse turn does not skate. It matches the walk turn:
+   * 1.5 m/s at 18 m/s² and 6 m/s at 72 m/s² both clear in ~0.08 s.
+   * sprintSpeed is m/s. The others are m/s².
    */
-  sprintSpeed: 7,
-  sprintAccel: 3,
+  sprintSpeed: 6,
+  sprintAccel: 4,
   sprintDecel: 10,
+  sprintSteer: 72,
 
   /** Keyboard bindings (lowercase key values from KeyboardEvent.key). */
   keys: {

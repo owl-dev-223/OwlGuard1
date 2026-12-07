@@ -37,6 +37,7 @@ const {
   sprintSpeed: SPRINT_SPEED,
   sprintAccel: SPRINT_ACCEL,
   sprintDecel: SPRINT_DECEL,
+  sprintSteer: SPRINT_STEER,
   keys: KEY_BIND,
 } = controls;
 
@@ -214,6 +215,36 @@ function snapStrokeCoord(v, lineWidth) {
   return odd ? Math.round(v - 0.5) + 0.5 : Math.round(v);
 }
 
+/**
+ * Sprint velocity. Along the desired direction, speed changes at
+ * sprintAccel. Anything still moving the previous way (sideways or
+ * backward relative to the new facing) is removed at sprintSteer.
+ */
+function steerSprint(dt, desVx, desVy) {
+  const desSpeed = Math.hypot(desVx, desVy);
+  if (desSpeed < 1e-6) return;
+  const dx = desVx / desSpeed;
+  const dy = desVy / desSpeed;
+  let along = player.vx * dx + player.vy * dy;
+  let perpX = player.vx - along * dx;
+  let perpY = player.vy - along * dy;
+  const perp = Math.hypot(perpX, perpY);
+  if (perp > 1e-6) {
+    const kept = Math.max(0, perp - SPRINT_STEER * dt);
+    perpX *= kept / perp;
+    perpY *= kept / perp;
+  }
+  if (along < 0) {
+    along = Math.min(0, along + SPRINT_STEER * dt);
+  } else {
+    const delta = desSpeed - along;
+    const step = Math.min(Math.abs(delta), SPRINT_ACCEL * dt);
+    along += Math.sign(delta) * step;
+  }
+  player.vx = dx * along + perpX;
+  player.vy = dy * along + perpY;
+}
+
 // --- Update -----------------------------------------------------------------
 function update(dt) {
   const cam = cameraOrigin();
@@ -271,22 +302,26 @@ function update(dt) {
     if (Math.abs(inputF) >= Math.abs(inputS)) {
       accel = inputF >= 0 ? ACCEL.forward : ACCEL.back;
     }
-    const speedNow = Math.hypot(player.vx, player.vy);
     if (sprinting) {
-      // Ramp up to sprint speed. Slower than the walk accel on purpose.
-      accel = SPRINT_ACCEL;
-    } else if (speedNow > MAX_SPEED.forward) {
-      // Shift released (or forward released) while still above the walk cap.
-      accel = SPRINT_DECEL;
-    }
+      // Speed along the new facing ramps at sprintAccel. Leftover
+      // speed from the previous facing is cut at sprintSteer, so a
+      // hard mouse turn does not keep sliding the old way.
+      steerSprint(dt, desVx, desVy);
+    } else {
+      const speedNow = Math.hypot(player.vx, player.vy);
+      if (speedNow > MAX_SPEED.forward) {
+        // Shift released (or forward released) while still above the walk cap.
+        accel = SPRINT_DECEL;
+      }
 
-    const dvx = desVx - player.vx;
-    const dvy = desVy - player.vy;
-    const dist = Math.hypot(dvx, dvy);
-    if (dist > 1e-6) {
-      const step = Math.min(accel * dt, dist);
-      player.vx += (dvx / dist) * step;
-      player.vy += (dvy / dist) * step;
+      const dvx = desVx - player.vx;
+      const dvy = desVy - player.vy;
+      const dist = Math.hypot(dvx, dvy);
+      if (dist > 1e-6) {
+        const step = Math.min(accel * dt, dist);
+        player.vx += (dvx / dist) * step;
+        player.vy += (dvy / dist) * step;
+      }
     }
   } else {
     // Friction when no input
