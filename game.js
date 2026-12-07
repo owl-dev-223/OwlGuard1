@@ -19,6 +19,8 @@ const {
   metersPerCell: METERS_PER_CELL,
   majorEvery: MAJOR_EVERY,
   viewWidthMeters: VIEW_WIDTH_METERS,
+  maxViewHalfWidthMeters: MAX_VIEW_HALF_WIDTH,
+  zoomSpeed: ZOOM_SPEED,
   playerRadiusM: PLAYER_RADIUS_M,
   background: BACKGROUND,
   grid: GRID,
@@ -51,14 +53,18 @@ const player = {
   angle: -Math.PI / 2, // radians; 0 = +X (right), -π/2 = up on screen
 };
 
-const mouse = { screenX: 0, screenY: 0, worldX: 0, worldY: 0 };
+const mouse = { screenX: 0, screenY: 0, worldX: 0, worldY: 0, active: false };
 const keys = new Set();
 
 /** Layout size in CSS px (from the canvas box, not window — avoids wrong width). */
 let cssW = 0;
 let cssH = 0;
 let dpr = 1;
-/** Backing-store px per world meter — canvas.width / VIEW_WIDTH_METERS. */
+/** Horizontal meters currently in view. Starts at the closest zoom. */
+const MIN_VIEW_WIDTH = VIEW_WIDTH_METERS;
+const MAX_VIEW_WIDTH = Math.max(MIN_VIEW_WIDTH, MAX_VIEW_HALF_WIDTH * 2);
+let viewWidthMeters = MIN_VIEW_WIDTH;
+/** Backing-store px per world meter — canvas.width / viewWidthMeters. */
 let pixelsPerMeter = 1;
 let lastTime = performance.now();
 
@@ -75,13 +81,15 @@ window.addEventListener("keyup", (e) => {
 });
 window.addEventListener("blur", () => keys.clear());
 
-canvas.addEventListener("mousemove", (e) => {
+window.addEventListener("mousemove", (e) => {
   const rect = canvas.getBoundingClientRect();
-  // Convert CSS-pixel mouse → backing-store pixels (drawing space)
+  // Convert CSS-pixel mouse → backing-store pixels (drawing space).
+  // May fall outside the canvas; that still counts as distance from the player.
   const sx = rect.width > 0 ? (e.clientX - rect.left) * (canvas.width / rect.width) : 0;
   const sy = rect.height > 0 ? (e.clientY - rect.top) * (canvas.height / rect.height) : 0;
   mouse.screenX = sx;
   mouse.screenY = sy;
+  mouse.active = true;
 });
 
 // --- Resize / scale ---------------------------------------------------------
@@ -100,8 +108,7 @@ function syncViewport() {
   const bh = Math.max(1, Math.floor(cssH * dpr));
   if (canvas.width !== bw) canvas.width = bw;
   if (canvas.height !== bh) canvas.height = bh;
-  // Exactly VIEW_WIDTH_METERS across the bitmap (~12 m each side of center)
-  pixelsPerMeter = canvas.width / VIEW_WIDTH_METERS;
+  applyViewScale();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 window.addEventListener("resize", syncViewport);
@@ -111,6 +118,38 @@ if (window.visualViewport) {
 syncViewport();
 // Layout can settle after the first paint — sync again next frame
 requestAnimationFrame(syncViewport);
+
+function applyViewScale() {
+  if (canvas.width > 0) pixelsPerMeter = canvas.width / viewWidthMeters;
+}
+
+/**
+ * Widen the view while the cursor is past halfway from the player to the
+ * visible screen edge; narrow it while the cursor is closer. Speed is
+ * ZOOM_SPEED meters of view width per second, clamped to the start zoom
+ * and to maxViewHalfWidthMeters on each side.
+ */
+function updateZoom(dt) {
+  if (!mouse.active) return;
+  const cam = cameraOrigin();
+  const p = worldToScreen(player.x, player.y, cam);
+  const dx = mouse.screenX - p.x;
+  const dy = mouse.screenY - p.y;
+  const edgeX = dx >= 0 ? canvas.width - p.x : p.x;
+  const edgeY = dy >= 0 ? canvas.height - p.y : p.y;
+  const outside =
+    (edgeX > 1 && Math.abs(dx) > edgeX / 2) ||
+    (edgeY > 1 && Math.abs(dy) > edgeY / 2);
+  const inside =
+    (edgeX <= 1 || Math.abs(dx) < edgeX / 2) &&
+    (edgeY <= 1 || Math.abs(dy) < edgeY / 2);
+  const dir = outside ? 1 : inside ? -1 : 0;
+  viewWidthMeters = clamp(
+    viewWidthMeters + dir * ZOOM_SPEED * dt,
+    MIN_VIEW_WIDTH,
+    MAX_VIEW_WIDTH
+  );
+}
 
 // --- Camera (world meters → backing-store px) -------------------------------
 function cameraOrigin() {
@@ -416,6 +455,8 @@ function frame(now) {
   lastTime = now;
   // Re-sync every frame so first layout / DPR / fullscreen can't leave a stale scale
   syncViewport();
+  updateZoom(dt);
+  applyViewScale();
   update(dt);
   draw();
   requestAnimationFrame(frame);
