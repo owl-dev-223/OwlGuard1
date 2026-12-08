@@ -64,6 +64,11 @@ const mouse = { screenX: 0, screenY: 0, worldX: 0, worldY: 0, active: false };
 const keys = new Set();
 /** Left Shift. Right Shift does not sprint. */
 let sprintHeld = false;
+/**
+ * Set when a sprint wedges on a corner. The next move starts at walk
+ * speed and ramps back to sprint, even if Shift stayed down.
+ */
+let sprintFromWalk = false;
 
 /** Layout size in CSS px (from the canvas box, not window — avoids wrong width). */
 let cssW = 0;
@@ -90,12 +95,16 @@ window.addEventListener("keydown", (e) => {
   }
 });
 window.addEventListener("keyup", (e) => {
-  if (e.code === "ShiftLeft") sprintHeld = false;
+  if (e.code === "ShiftLeft") {
+    sprintHeld = false;
+    sprintFromWalk = false;
+  }
   keys.delete(e.key.toLowerCase());
 });
 window.addEventListener("blur", () => {
   keys.clear();
   sprintHeld = false;
+  sprintFromWalk = false;
 });
 
 window.addEventListener("mousemove", (e) => {
@@ -345,22 +354,35 @@ function update(dt) {
     player.vy = (player.vy / spd) * maxCap;
   }
 
-  let nx = player.x + player.vx * dt;
-  let ny = player.y + player.vy * dt;
-  nx = clamp(nx, PLAYER_RADIUS_M, WORLD_SIZE - PLAYER_RADIUS_M);
-  ny = clamp(ny, PLAYER_RADIUS_M, WORLD_SIZE - PLAYER_RADIUS_M);
-
-  // Walls block the disc. Slide along a free axis when only one side hits.
-  if (circleHitsWall(nx, ny)) {
-    if (!circleHitsWall(nx, player.y)) ny = player.y;
-    else if (!circleHitsWall(player.x, ny)) nx = player.x;
-    else {
-      nx = player.x;
-      ny = player.y;
+  // After a corner wedge, don't let the steer throw away the walk-speed
+  // restart when the facing changes. Hold the floor until the disc moves.
+  if (sprinting && sprintFromWalk) {
+    const des = Math.hypot(desVx, desVy);
+    const along = des > 1e-6 ? (player.vx * desVx + player.vy * desVy) / des : 0;
+    if (des > 1e-6 && along < MAX_SPEED.forward) {
+      const scale = MAX_SPEED.forward / des;
+      player.vx = desVx * scale;
+      player.vy = desVy * scale;
     }
   }
-  player.x = nx;
-  player.y = ny;
+
+  const step = moveAgainstWalls(player.x, player.y, player.vx * dt, player.vy * dt);
+  player.x = clamp(step.x, PLAYER_RADIUS_M, WORLD_SIZE - PLAYER_RADIUS_M);
+  player.y = clamp(step.y, PLAYER_RADIUS_M, WORLD_SIZE - PLAYER_RADIUS_M);
+
+  if (!sprinting) {
+    sprintFromWalk = false;
+  } else if (step.cornerHung) {
+    sprintFromWalk = true;
+    const des = Math.hypot(desVx, desVy);
+    if (des > 1e-6) {
+      const scale = MAX_SPEED.forward / des;
+      player.vx = desVx * scale;
+      player.vy = desVy * scale;
+    }
+  } else if (sprintFromWalk) {
+    sprintFromWalk = false;
+  }
 }
 
 // --- Draw -------------------------------------------------------------------
@@ -604,20 +626,24 @@ async function loadMap(id) {
   };
 }
 
-/** True when the collision circle at world (x, y) overlaps a wall pixel. */
-function circleHitsWall(x, y) {
-  const ppm = map.ppm;
-  const cx = (x - map.originX) * ppm;
-  const cy = (y - map.originY) * ppm;
-  const rad = PLAYER_RADIUS_M * ppm;
-  const x0 = Math.floor(cx - rad);
-  const y0 = Math.floor(cy - rad);
-  const x1 = Math.floor(cx + rad);
-  const y1 = Math.floor(cy + rad);
+/**
+ * Closest point on a wall pixel near a circle center in map pixels.
+ * dx, dy point from that point back to the center.
+ */
+function nearestWallPoint(cx, cy) {
+  const rad = PLAYER_RADIUS_M * map.ppm;
+  const reach = rad + 1.5;
+  const x0 = Math.floor(cx - reach);
+  const y0 = Math.floor(cy - reach);
+  const x1 = Math.floor(cx + reach);
+  const y1 = Math.floor(cy + reach);
   const w = map.widthPx;
   const hgt = map.heightPx;
   const mask = map.mask;
-  const r2 = rad * rad;
+  let best = Infinity;
+  let found = false;
+  let bdx = 0;
+  let bdy = 0;
   for (let py = y0; py <= y1; py++) {
     if (py < 0 || py >= hgt) continue;
     const row = py * w;
@@ -627,10 +653,117 @@ function circleHitsWall(x, y) {
       const ny = cy < py ? py : cy > py + 1 ? py + 1 : cy;
       const dx = cx - nx;
       const dy = cy - ny;
-      if (dx * dx + dy * dy < r2) return true;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < best) {
+        best = d2;
+        bdx = dx;
+        bdy = dy;
+        found = true;
+      }
     }
   }
-  return false;
+  if (!found) return null;
+  return { d2: best, dx: bdx, dy: bdy, rad };
+}
+
+/** True when the collision circle at world (x, y) overlaps a wall pixel. */
+function circleHitsWall(x, y) {
+  const ppm = map.ppm;
+  const cx = (x - map.originX) * ppm;
+  const cy = (y - map.originY) * ppm;
+  const hit = nearestWallPoint(cx, cy);
+  return hit !== null && hit.d2 < hit.rad * hit.rad;
+}
+
+/** Unit normal pointing out of the wall, in world axes, when nearly touching. */
+function wallNormal(x, y) {
+  const ppm = map.ppm;
+  const cx = (x - map.originX) * ppm;
+  const cy = (y - map.originY) * ppm;
+  const hit = nearestWallPoint(cx, cy);
+  if (!hit || hit.d2 < 1e-8) return null;
+  const d = Math.sqrt(hit.d2);
+  // A little past the radius so a circle that stopped just shy of contact
+  // still sees the corner it is resting on.
+  if (d > hit.rad + 1.5) return null;
+  return {
+    x: hit.dx / d,
+    y: hit.dy / d,
+    axisAligned: Math.abs(hit.dx) < d * 0.25 || Math.abs(hit.dy) < d * 0.25,
+  };
+}
+
+/**
+ * Move the disc by (dx, dy). Slide along a wall, and off a corner when
+ * one side of it is open, instead of stopping dead on the point.
+ * cornerHung is a wedge: both axes are blocked and the disc barely moved.
+ */
+function moveAgainstWalls(x, y, dx, dy) {
+  const intended = Math.hypot(dx, dy);
+  let cx = x;
+  let cy = y;
+  let mx = dx;
+  let my = dy;
+  for (let iter = 0; iter < 3; iter++) {
+    if (mx * mx + my * my < 1e-10) break;
+    if (!circleHitsWall(cx + mx, cy + my)) {
+      cx += mx;
+      cy += my;
+      mx = 0;
+      my = 0;
+      break;
+    }
+    let lo = 0;
+    let hi = 1;
+    if (!circleHitsWall(cx, cy)) {
+      for (let i = 0; i < 8; i++) {
+        const mid = (lo + hi) / 2;
+        if (circleHitsWall(cx + mx * mid, cy + my * mid)) hi = mid;
+        else lo = mid;
+      }
+    }
+    cx += mx * lo;
+    cy += my * lo;
+    const rem = 1 - lo;
+    mx *= rem;
+    my *= rem;
+    const n = wallNormal(cx, cy);
+    if (!n) break;
+    const vn = mx * n.x + my * n.y;
+    if (vn < 0) {
+      mx -= vn * n.x;
+      my -= vn * n.y;
+    }
+    // Head-on into a corner leaves no tangent speed, so the disc would
+    // balance on the point. Nudge along the corner instead.
+    if (!n.axisAligned && Math.hypot(mx, my) < intended * 0.2) {
+      const tx = -n.y;
+      const ty = n.x;
+      let nudged = false;
+      for (const s of [1, -1]) {
+        for (const scale of [1, 0.5, 0.25]) {
+          const len = Math.max(intended * scale, 0.012);
+          if (!circleHitsWall(cx + tx * s * len, cy + ty * s * len)) {
+            mx = tx * s * len;
+            my = ty * s * len;
+            nudged = true;
+            break;
+          }
+        }
+        if (nudged) break;
+      }
+      if (!nudged) {
+        mx = 0;
+        my = 0;
+        break;
+      }
+    }
+  }
+  const moved = Math.hypot(cx - x, cy - y);
+  const xBlocked = Math.abs(dx) > 1e-6 && circleHitsWall(x + dx, y);
+  const yBlocked = Math.abs(dy) > 1e-6 && circleHitsWall(x, y + dy);
+  const cornerHung = intended > 1e-4 && moved < intended * 0.25 && xBlocked && yBlocked;
+  return { x: cx, y: cy, cornerHung };
 }
 
 // --- Utils ------------------------------------------------------------------
